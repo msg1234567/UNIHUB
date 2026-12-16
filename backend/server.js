@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const oracledb = require('oracledb');
 const crypto = require('node:crypto');
@@ -14,7 +15,7 @@ const sessions = new Map();
 const attempts = new Map();
 const SESSION_MS = 60 * 60 * 1000;
 const COOKIE = 'unihub_session';
-const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: false, path: '/' };
+const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: process.env.NODE_ENV === 'production' };
 const dummyHash = 'scrypt$' + '00'.repeat(16) + '$' + '00'.repeat(64);
 // Timing only: never log request bodies, query parameters, SQL binds or credentials.
 app.use((req, res, next) => {
@@ -124,7 +125,7 @@ function requireRole(...roles) {
   return (req, res, next) => roles.includes(req.user?.role) ? next() :
     res.status(403).json({ success: false, message: 'Access denied for this role' });
 }
-app.get('/', (req, res) => res.send('UniHub Backend is Running'));
+
 app.get('/api/health', async (req, res, next) => {
   try {
     const rows = await query(`SELECT (SELECT COUNT(*) FROM students) AS students,
@@ -492,6 +493,20 @@ require('./copilotRoutes').registerCopilot(app, {
     requireRole,
     query
 });
+
+// NEW CODE STARTS HERE
+app.use(express.static(path.join(__dirname, '../frontend/dist')));
+
+app.get(/.*/, (req, res, next) => {
+    if (req.path === '/api' || req.path.startsWith('/api/')) {
+        return next();
+    }
+    res.sendFile(path.join(__dirname, '../frontend/dist/index.html'));
+});
+
+// NEW CODE ENDS HERE
+
+app.use((error, req, res, next) => {
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   if (error.status === 400 || error.status === 413) return res.status(error.status).json({ success: false, message: 'Invalid request body' });
@@ -504,7 +519,8 @@ async function start() {
   const connection = await getConnection();
   await connection.close();
   console.log('Oracle connection pool ready (min=1, max=4)');
-  const server = app.listen(5000, '127.0.0.1', () => console.log('UniHub server running on port 5000'));
+  const PORT = process.env.PORT || 5000;
+const server = app.listen(PORT, '0.0.0.0', () => console.log(`UniHub running on port ${PORT}`));
   let stopping = false;
   function shutdown() {
     if (stopping) return;
